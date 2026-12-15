@@ -1,9 +1,9 @@
-const V = 'bike-nav-v3';
+const V = 'bike-nav-v4';
 const CDN = [
   'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css',
   'https://unpkg.com/leaflet@1.9.4/dist/leaflet-src.js',
 ];
-const SHELL = ['./', './index.html', './route.js', './app.js', './manifest.json', './icon.svg'];
+const SHELL = ['./', './index.html', './route.js', './app.js', './frontage.json', './manifest.json', './icon.svg'];
 
 self.addEventListener('install', e => {
   e.waitUntil(

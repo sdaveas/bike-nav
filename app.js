@@ -140,6 +140,17 @@ function locate() {
 }
 
 // ---------- planning ----------
+let frontageWays = null;
+async function getFrontage() {
+  if (frontageWays) return frontageWays;
+  const c = new AbortController(), t = setTimeout(() => c.abort(), 6000);
+  try {
+    const res = await fetch('frontage.json', { signal: c.signal });
+    if (res.ok) frontageWays = await res.json();
+  } catch (e) {} finally { clearTimeout(t); }
+  return frontageWays || [];
+}
+
 async function fetchRoute(from, to, modeId) {
   const m = MODES.find(x => x.id === modeId) || MODES.find(x => x.id === 'balanced');
   const url = `${BROUTER}?lonlats=${from.lng.toFixed(6)},${from.lat.toFixed(6)}|${to.lng.toFixed(6)},${to.lat.toFixed(6)}&profile=${m.profile}&alternativeidx=0&format=geojson${m.params}`;
@@ -150,17 +161,9 @@ async function fetchRoute(from, to, modeId) {
   // ponytail: BRouter's "shortest" profile reports walking-ish time; use a flat 15 km/h bike estimate
   if (m.id === 'shortest') r.time = Math.round(r.total / (15 / 3.6));
   if (r.warnings.dangerM > 0) {
-    // BRouter's way tags omit OSM frontage_road; look up side roads once per route
-    try {
-      const lats = r.pts.map(p => p.lat), lngs = r.pts.map(p => p.lng), pad = 0.0006;
-      const bbox = [Math.min(...lngs) - pad, Math.min(...lats) - pad, Math.max(...lngs) + pad, Math.max(...lats) + pad]
-        .map(v => v.toFixed(5)).join(',');
-      const c = new AbortController(), t = setTimeout(() => c.abort(), 6000);
-      try {
-        const fr = await fetch('/api/frontage?bbox=' + bbox, { signal: c.signal });
-        if (fr.ok) filterFrontage(r, (await fr.json()).ways);
-      } finally { clearTimeout(t); }
-    } catch (e) {}
+    // BRouter's way tags omit OSM frontage_road; frontage.json is a prebuilt Overpass
+    // snapshot of Athens frontage/side roads (frontage_road=yes or Παράπλευρη/Παράδρομος).
+    try { filterFrontage(r, await getFrontage()); } catch (e) {}
   }
   return r;
 }
