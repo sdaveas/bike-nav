@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
+<title>Bike Athens</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#1a73e8">
+<link rel="icon" href="icon.svg">
+<link rel="apple-touch-icon" href="icon.svg">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  :root { --blue:#1a73e8; --red:#d93025; --orange:#f57c00; --purple:#9c27b0; --teal:#00897b; --ink:#202124; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; font-family: system-ui, -apple-system, Roboto, sans-serif; color: var(--ink); }
+  #map { position: fixed; inset: 0; z-index: 0; }
+
+  /* from/to panel */
+  #search { position: fixed; z-index: 1000; top: calc(8px + env(safe-area-inset-top)); left: 8px; right: 8px; max-width: 520px; margin: 0 auto; }
+  #od { position: relative; background: #fff; border-radius: 12px; padding: 4px 6px; box-shadow: 0 2px 10px rgba(0,0,0,.25); }
+  .odRow { display: flex; align-items: center; gap: 6px; padding: 2px 2px; }
+  .odRow + .odRow { border-top: 1px solid #eee; }
+  .dot { width: 22px; height: 22px; border-radius: 50%; color: #fff; font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center; flex: none; }
+  .dot.a { background: #188038; } .dot.b { background: var(--red); }
+  .odRow input { flex: 1; border: 0; outline: 0; font-size: 16px; padding: 6px 4px; min-width: 0; background: transparent; }
+  .myLoc, .savePlace { border: 0; background: #e8f0fe; color: var(--blue); border-radius: 8px; width: 40px; height: 40px; font-size: 18px; flex: none; }
+  .savePlace { background: transparent; color: #5c6bc0; font-size: 20px; width: 40px; }
+  .odFoot { display: flex; gap: 4px; border-top: 1px solid #eee; padding: 2px 2px 0; }
+  .odFoot button { border: 0; background: none; color: var(--blue); font-weight: 600; font-size: 13.5px; padding: 8px 6px; min-height: 40px; }
+  #savedPanel, #hintPanel { margin-top: 6px; background: #fff; border-radius: 12px; box-shadow: 0 2px 10px rgba(0,0,0,.25); padding: 8px 12px; }
+  #savedPanel[hidden], #hintPanel[hidden] { display: none; }
+  #hintPanel { font-size: 13px; color: #5f6368; line-height: 1.5; }
+  #hintBtn { width: 32px; padding: 0 !important; display: inline-flex; align-items: center; justify-content: center; }
+  #hintBtn span { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border: 1.5px solid currentColor; border-radius: 50%; font-size: 13px; font-weight: 700; font-style: italic; }
+  .savedTarget { display: flex; gap: 6px; align-items: center; font-size: 13px; color: #5f6368; padding: 2px 0 6px; }
+  .savedTarget button { border: 1px solid #dadce0; background: #fff; border-radius: 999px; padding: 4px 10px; font-size: 13px; }
+  .savedTarget button.on { background: var(--blue); border-color: var(--blue); color: #fff; }
+  .savedRow { display: flex; align-items: center; gap: 6px; border-top: 1px solid #eee; }
+  .savedRow .name { flex: 1; text-align: left; border: 0; background: none; font-size: 15px; padding: 11px 2px; }
+  .savedRow .del { border: 0; background: #f1f3f4; color: #5f6368; border-radius: 8px; width: 30px; height: 30px; }
+  .savedEmpty { font-size: 13px; color: #5f6368; padding: 4px 0; line-height: 1.4; }
+  #results { margin-top: 6px; background: #fff; border-radius: 12px; box-shadow: 0 2px 10px rgba(0,0,0,.25); overflow: hidden; }
+  #results:empty { display: none; }
+  #results button { display: block; width: 100%; text-align: left; border: 0; background: #fff; padding: 11px 14px; font-size: 15px; border-bottom: 1px solid #eee; }
+  #results small { display: block; color: #5f6368; font-size: 12px; margin-top: 2px; }
+
+  /* bottom panel: one sheet, collapsed = single-line stats bar + GO */
+  #panel { position: fixed; z-index: 1000; left: 0; right: 0; bottom: 0; padding: 8px 10px calc(6px + env(safe-area-inset-bottom));
+           display: flex; flex-direction: column; gap: 6px; pointer-events: none; }
+  #panel > * { pointer-events: auto; }
+  .sheet { background: #fff; border-radius: 16px; box-shadow: 0 2px 12px rgba(0,0,0,.25); padding: 8px 12px; max-width: 520px; width: 100%; margin: 0 auto; }
+  #planBar { display: flex; align-items: center; gap: 6px; min-height: 44px; }
+  #planStats { flex: 1; min-width: 0; font-size: clamp(12.5px, 3.6vw, 14px); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: -.2px; }
+  #planStats .danger { color: #a50e0e; font-weight: 700; }
+  #expandBtn { width: 40px; height: 44px; flex: none; border: 0; background: #f1f3f4; border-radius: 10px; font-size: 18px; color: var(--ink); }
+  #startBtn { flex: none; position: relative; min-width: 56px; border: 0; background: var(--blue); color: #fff; border-radius: 10px; padding: 0 14px; font-size: 16px; font-weight: 700; min-height: 44px; }
+  #startBtn:disabled { opacity: .45; }
+  #startBtn.loading { color: transparent; opacity: 1; }
+  #startBtn.loading::after { content: ''; position: absolute; left: 50%; top: 50%; width: 16px; height: 16px; margin: -8px 0 0 -8px; border: 2px solid rgba(255,255,255,.35); border-top-color: #fff; border-radius: 50%; animation: spin .7s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  #planMsg { padding: 6px 0 2px; color: #5f6368; font-size: 14px; }
+  #planMsg.err { color: #a50e0e; }
+  #planMsg[hidden] { display: none; }
+  #planMore { margin-top: 6px; display: flex; flex-direction: column; gap: 6px; }
+  #planMore[hidden] { display: none; }
+  .chips { display: flex; gap: 6px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .chips::-webkit-scrollbar { display: none; }
+  .chip { border: 1px solid #dadce0; background: #fff; color: var(--ink); border-radius: 999px; padding: 0 12px; height: 40px; font-size: 13.5px; flex: none; white-space: nowrap; }
+  .chip.on { background: var(--blue); border-color: var(--blue); color: #fff; font-weight: 600; }
+  #warn { display: flex; gap: 6px; flex-wrap: wrap; }
+  #warn:empty { display: none; }
+  #warn span { font-size: 12px; padding: 3px 8px; border-radius: 8px; background: #f1f3f4; }
+  #warn span.bad { background: #fce8e6; color: #a50e0e; }
+  #warn span.ok { background: #e6f4ea; color: #137333; }
+  #card summary { min-height: 40px; display: flex; align-items: center; cursor: pointer; font-size: 13px; color: #5f6368; }
+  #elev { display: block; width: 100%; height: 56px; margin-top: 2px; }
+
+
+  /* navigation */
+  #banner { position: fixed; z-index: 1100; top: calc(8px + env(safe-area-inset-top)); left: 8px; right: 8px; max-width: 520px; margin: 0 auto;
+            background: #202124; color: #fff; border-radius: 16px; padding: 12px 16px; display: flex; gap: 14px; align-items: center;
+            font-size: 20px; font-weight: 600; box-shadow: 0 4px 16px rgba(0,0,0,.35); }
+  #banner[hidden] { display: none; }
+  #banner .arrow { font-size: 38px; line-height: 1; }
+  #navbar { display: flex; align-items: center; gap: 12px; }
+  #navbar[hidden] { display: none; }
+  #navbar .rem { font-size: 20px; font-weight: 700; flex: 1; }
+  #endBtn { border: 0; background: #fce8e6; color: #a50e0e; font-weight: 700; border-radius: 10px; padding: 12px 16px; font-size: 15px; }
+  body.nav-on #panel > .plan-only, body.nav-on #search { display: none; }
+  #legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 8px; padding-top: 8px; border-top: 1px solid #eee; font-size: 12px; color: #5f6368; }
+  #legend span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+  #legend svg { width: 22px; height: 10px; flex: none; }
+  #legend[hidden] { display: none; }
+
+  /* tap map to hide/show all overlays (only active when a route is on) */
+  body.ui-hidden #search, body.ui-hidden #panel, body.ui-hidden #banner { display: none !important; }
+  body.ui-hidden .leaflet-control-zoom { display: none !important; }
+
+  /* markers */
+  .pin { display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 50%; color: #fff; font-weight: 700; font-size: 14px; border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.35); }
+  .pin.a { background: #188038; } .pin.b { background: var(--red); }
+  .leaflet-marker-draggable .pin.a { cursor: grab; }
+  .me { font-size: 26px; line-height: 1; color: var(--blue); text-shadow: 0 0 3px #fff; }
+  #toast { position: fixed; z-index: 1200; left: 50%; top: 30%; transform: translateX(-50%); background: rgba(32,33,36,.92); color: #fff; padding: 10px 16px; border-radius: 10px; font-size: 14px; max-width: 85%; text-align: center; }
+  #toast:empty { display: none; }
+  .attrib { font-size: 11px !important; }
+</style>
+</head>
+<body>
+<div id="map"></div>
+
+<div id="search">
+  <div id="od">
+    <div class="odRow">
+      <span class="dot a">A</span>
+      <input id="from" placeholder="From" autocomplete="off" enterkeyhint="search" aria-label="Start">
+      <button class="savePlace" data-t="from" title="Save start as a place" aria-label="Save start as a place">☆</button>
+      <button class="myLoc" data-t="from" title="Use my location as start" aria-label="Use my location as start">◎</button>
+    </div>
+    <div class="odRow">
+      <span class="dot b">B</span>
+      <input id="to" placeholder="To (Athens)" autocomplete="off" enterkeyhint="search" aria-label="Destination">
+      <button class="savePlace" data-t="to" title="Save destination as a place" aria-label="Save destination as a place">☆</button>
+      <button class="myLoc" data-t="to" title="Use my location as destination" aria-label="Use my location as destination">◎</button>
+    </div>
+    <div class="odFoot">
+      <button id="hintBtn" title="How to use" aria-label="How to use" aria-expanded="false"><span>i</span></button>
+      <button id="swapBtn" title="Swap start and destination" aria-label="Swap start and destination">⇅ Swap</button>
+      <button id="savedBtn" aria-label="Saved places">★ Saved places</button>
+    </div>
+  </div>
+  <div id="results"></div>
+  <div id="savedPanel" hidden></div>
+  <div id="hintPanel" hidden>Long-press map = drop destination · drag <b>A</b> = move start · tap map = hide/show panels</div>
+</div>
+
+<div id="banner" hidden></div>
+<div id="toast"></div>
+
+<div id="panel">
+  <div id="card" class="sheet plan-only">
+    <div id="planBar">
+      <div id="planStats">Plan a route</div>
+      <button id="expandBtn" aria-label="Route options" aria-expanded="true" title="Route options">⌄</button>
+      <button id="startBtn" disabled>GO</button>
+    </div>
+    <div id="planMsg" hidden></div>
+    <div id="planMore">
+      <div class="chips" id="chips"></div>
+      <div id="warn"></div>
+      <details id="elevDetails" hidden><summary>Elevation &amp; route colors</summary>
+        <svg id="elev" preserveAspectRatio="none"></svg>
+        <div id="legendSlot"></div>
+      </details>
+    </div>
+  </div>
+  <div id="navbar" class="sheet" hidden>
+    <div class="rem" id="remTxt"></div>
+    <button id="endBtn">End ride</button>
+  </div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet-src.js"></script>
+<script src="route.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
