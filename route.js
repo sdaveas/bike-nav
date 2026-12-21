@@ -195,6 +195,31 @@ function fmtTime(sec) {
   return Math.floor(min / 60) + ' h ' + (min % 60) + ' min';
 }
 
+// Cache per-direction/per-mode routes, deduping concurrent requests.
+// Failed fetches are dropped so a later attempt can retry.
+function createRouteCache(fetchFn, max = 32) {
+  const done = new Map(), pending = new Map();
+  const key = (from, to, modeId) =>
+    `${from.lat.toFixed(6)},${from.lng.toFixed(6)}|${to.lat.toFixed(6)},${to.lng.toFixed(6)}|${modeId}`;
+  function get(from, to, modeId) {
+    const k = key(from, to, modeId);
+    if (done.has(k)) return Promise.resolve(done.get(k));
+    if (pending.has(k)) return pending.get(k);
+    const p = Promise.resolve().then(() => fetchFn(from, to, modeId)).then(r => {
+      pending.delete(k);
+      done.set(k, r);
+      if (done.size > max) done.delete(done.keys().next().value);
+      return r;
+    }, e => {
+      pending.delete(k);
+      throw e;
+    });
+    pending.set(k, p);
+    return p;
+  }
+  return { get, key, has: (from, to, modeId) => done.has(key(from, to, modeId)) };
+}
+
 if (typeof module !== 'undefined') {
-  module.exports = { hav, bearing, parseRoute, filterFrontage, snap, segKey, fmtDist, fmtCueDist, fmtTime, maneuverLabel, maneuverArrow };
+  module.exports = { hav, bearing, parseRoute, filterFrontage, snap, segKey, fmtDist, fmtCueDist, fmtTime, maneuverLabel, maneuverArrow, createRouteCache };
 }
