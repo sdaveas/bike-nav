@@ -25,7 +25,7 @@ L.tileLayer('https://{s}.tile-cyclosm.openstreetmap.fr/cyclosm/{z}/{x}/{y}.png',
 const routeLayer = L.layerGroup().addTo(map);
 let startPt = null, destPt = null, destName = '', profile = 'balanced';
 let lastField = 'to', savedTarget = 'to';
-let route = null, nav = null, planSeq = 0;
+let route = null, nav = null, planSeq = 0, prefetchSeq = 0;
 let hadRoute = false, uiHidden = false, lastCtxAt = 0;
 let startMarker = null, destMarker = null, meMarker = null;
 
@@ -168,8 +168,11 @@ async function fetchRoute(from, to, modeId) {
   return r;
 }
 
+const routeCache = createRouteCache(fetchRoute, 32);
+
 async function planRoute() {
   if (!startPt || !destPt) return;
+  ++prefetchSeq; // cancel prefetch for the previous endpoints/request
   if (hav(startPt, destPt) < 15) {
     route = null;
     routeLayer.clearLayers();
@@ -182,16 +185,28 @@ async function planRoute() {
   // no layout shift: spinner replaces GO, text sits in the stats slot (left of GO)
   if (!hadRoute) $('#planStats').textContent = 'Finding a bike route…';
   try {
-    const r = await fetchRoute(startPt, destPt, profile);
+    const r = await routeCache.get(startPt, destPt, profile);
     if (seq !== planSeq) return;
     route = r;
     renderRoute(r);
     showSummary(r);
     fitRoute(r);
+    prefetchRoutes(startPt, destPt);
   } catch (e) {
     if (seq !== planSeq) return;
     route = null;
     setNoRoute('Routing failed: ' + e.message, true);
+  }
+}
+
+// Once A and B are set, fetch the other route types in the background (one at a
+// time so the selected route stays prioritized and BRouter isn't hammered).
+async function prefetchRoutes(from, to) {
+  const seq = ++prefetchSeq;
+  for (const m of MODES) {
+    if (seq !== prefetchSeq) return;
+    if (routeCache.has(from, to, m.id)) continue;
+    try { await routeCache.get(from, to, m.id); } catch (e) {}
   }
 }
 

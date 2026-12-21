@@ -2,7 +2,7 @@
 import { createRequire } from 'node:module';
 import assert from 'node:assert';
 const require = createRequire(import.meta.url);
-const { parseRoute, filterFrontage, snap, bearing, hav, segKey, fmtDist, fmtTime } = require('./route.js');
+const { parseRoute, filterFrontage, snap, bearing, hav, segKey, fmtDist, fmtTime, createRouteCache } = require('./route.js');
 
 // 1. Sample BRouter-shaped response: straight east ~111 m, then 90° right (south) ~111 m,
 //    elevation +11 m on the first leg (10% grade on a highway=primary for the test).
@@ -84,5 +84,36 @@ if (fs.existsSync('/tmp/opencode/br.json')) {
   const near = snap({ lat: real.pts[10].lat, lng: real.pts[10].lng }, real);
   assert.ok(near.dist < 1, 'snap on route ~0 m, got ' + near.dist);
   console.log('real route:', Math.round(real.total), 'm,', real.maneuvers.length, 'turns, danger', Math.round(real.warnings.dangerM), 'm, maxUp', (real.warnings.maxUp * 100).toFixed(1) + '%');
+}
+// 5. Route cache: reuses results, dedupes in-flight requests, keys by endpoints/mode,
+//    evicts old entries, and does not cache failures.
+{
+  const a = { lat: 37.975, lng: 23.727 }, b = { lat: 37.98, lng: 23.74 };
+  const calls = [];
+  const cache = createRouteCache((from, to, modeId) => {
+    calls.push(modeId);
+    return Promise.resolve({ modeId });
+  }, 2);
+  const [r1, r2] = await Promise.all([
+    cache.get(a, b, 'balanced'),
+    cache.get(a, b, 'balanced'),
+  ]);
+  assert.equal(r1, r2, 'concurrent calls share one result');
+  assert.deepEqual(calls, ['balanced'], 'in-flight request is not duplicated');
+  assert.equal(await cache.get(a, b, 'balanced'), r1, 'cached route is reused');
+  assert.equal(calls.length, 1);
+  assert.ok(cache.has(a, b, 'balanced'));
+  await cache.get(a, b, 'shortest');
+  assert.equal(calls.length, 2, 'different mode fetches separately');
+  await cache.get(a, { lat: 37.981, lng: 23.74 }, 'shortest');
+  assert.equal(calls.length, 3, 'different endpoints fetch separately');
+  await cache.get(a, b, 'balanced');
+  assert.equal(calls.length, 4, 'oldest entry evicted past max size');
+
+  let fail = true;
+  const flaky = createRouteCache(() => fail ? Promise.reject(new Error('boom')) : Promise.resolve({ ok: true }));
+  await assert.rejects(() => flaky.get(a, b, 'balanced'), /boom/);
+  fail = false;
+  assert.deepEqual(await flaky.get(a, b, 'balanced'), { ok: true }, 'failed fetch can retry');
 }
 console.log('all checks passed');
