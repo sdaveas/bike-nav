@@ -15,6 +15,44 @@ const LEGEND = `<div id="legend">
 </div>`;
 
 const $ = s => document.querySelector(s);
+
+// ---------- theme ----------
+const THEME_KEY = 'bike-nav-theme';
+const darkMedia = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+function storedTheme() {
+  try {
+    const t = localStorage.getItem(THEME_KEY);
+    return t === 'dark' || t === 'light' ? t : null;
+  } catch (e) { return null; }
+}
+function effectiveDark() {
+  const t = storedTheme();
+  return t ? t === 'dark' : !!(darkMedia && darkMedia.matches);
+}
+function applyTheme() {
+  const dark = effectiveDark();
+  const t = storedTheme();
+  if (t) document.documentElement.dataset.theme = t;
+  else delete document.documentElement.dataset.theme;
+  const btn = $('#themeBtn');
+  if (btn) {
+    btn.textContent = dark ? '☀️' : '🌙';
+    btn.setAttribute('aria-pressed', String(dark));
+  }
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.content = dark ? '#202124' : '#1a73e8';
+}
+$('#themeBtn').onclick = () => {
+  try { localStorage.setItem(THEME_KEY, effectiveDark() ? 'light' : 'dark'); } catch (e) {}
+  applyTheme();
+};
+if (darkMedia) {
+  const onChange = () => { if (!storedTheme()) applyTheme(); };
+  if (darkMedia.addEventListener) darkMedia.addEventListener('change', onChange);
+  else if (darkMedia.addListener) darkMedia.addListener(onChange);
+}
+applyTheme();
+
 const map = L.map('map', { zoomControl: false }).setView([37.9755, 23.7275], 13);
 L.control.zoom({ position: 'bottomright' }).addTo(map);
 L.tileLayer('https://{s}.tile-cyclosm.openstreetmap.fr/cyclosm/{z}/{x}/{y}.png', {
